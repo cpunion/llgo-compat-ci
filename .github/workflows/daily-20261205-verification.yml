@@ -1,7 +1,7 @@
 name: December 5 compatibility verification
 on:
   push:
-    branches: [verify/daily-20261205-recover]
+    branches: [verify/daily-20261205-recover-mingw]
     paths:
       - .github/workflows/daily-20261205-verification.yml
 
@@ -18,12 +18,11 @@ jobs:
       matrix:
         include:
           - {os: windows-2022, abi: mingw, arch: '386'}
-          - {os: windows-2022, abi: msvc, arch: '386'}
     steps:
       - uses: actions/checkout@v7
         with:
           repository: cpunion/llgo
-          ref: 0b23cf5c69307cdfc57f9b829709e9cabe86e385
+          ref: a96b916b996d7df954bd2c4c493c8e8032118a0f
       - name: Install Windows dependencies
         uses: ./.github/actions/setup-deps
         with:
@@ -38,7 +37,9 @@ jobs:
       - name: Build LLGo
         shell: bash
         run: |
-          go build -tags=dev -o "$RUNNER_TEMP/llgo.exe" ./cmd/llgo
+          mkdir -p "$RUNNER_TEMP/llgo-bin"
+          go build -tags=dev -o "$RUNNER_TEMP/llgo-bin/llgo.exe" ./cmd/llgo
+          echo "$RUNNER_TEMP/llgo-bin" >> "$GITHUB_PATH"
       - uses: ./.github/actions/activate-windows-target
         with:
           windows-abi: ${{ matrix.abi }}
@@ -52,6 +53,6 @@ jobs:
           export LLGO_ROOT="$GITHUB_WORKSPACE" LLGO_STDIO_NOBUF=1
           for opt in -O0 -Os; do
             echo "::group::issue16095.go $opt"
-            "$RUNNER_TEMP/llgo.exe" run "$opt" "$src"
+            "$RUNNER_TEMP/llgo-bin/llgo.exe" run "$opt" "$src"
             echo "::endgroup::"
           done
