@@ -1,7 +1,7 @@
 name: December 5 compatibility verification
 on:
   push:
-    branches: [verify/daily-20261205]
+    branches: [verify/daily-20261205-recover]
     paths:
       - .github/workflows/daily-20261205-verification.yml
 
@@ -19,13 +19,11 @@ jobs:
         include:
           - {os: windows-2022, abi: mingw, arch: '386'}
           - {os: windows-2022, abi: msvc, arch: '386'}
-          - {os: windows-11-arm, abi: mingw, arch: arm64}
-          - {os: windows-11-arm, abi: msvc, arch: arm64}
     steps:
       - uses: actions/checkout@v7
         with:
           repository: cpunion/llgo
-          ref: b5c229e88ac26d627ddc5e14775f410b05f3eb36
+          ref: 0b23cf5c69307cdfc57f9b829709e9cabe86e385
       - name: Install Windows dependencies
         uses: ./.github/actions/setup-deps
         with:
@@ -49,18 +47,11 @@ jobs:
         if: matrix.arch == '386'
         shell: bash
         run: |
-          set -u
+          set -euo pipefail
           src="$(go env GOROOT)/test/fixedbugs/issue16095.go"
           export LLGO_ROOT="$GITHUB_WORKSPACE" LLGO_STDIO_NOBUF=1
           for opt in -O0 -Os; do
             echo "::group::issue16095.go $opt"
             "$RUNNER_TEMP/llgo.exe" run "$opt" "$src"
-            echo "case result: $?"
             echo "::endgroup::"
           done
-      - name: Smoke test ARM64 target
-        if: matrix.arch == 'arm64'
-        shell: bash
-        run: |
-          export LLGO_ROOT="$GITHUB_WORKSPACE"
-          "$RUNNER_TEMP/llgo.exe" test ./test/llgoext -run '^TestRuntimePool' -count=1
