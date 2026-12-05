@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: cpunion/llgo
-          ref: b5c229e88a
+          ref: b5c229e88ac26d627ddc5e14775f410b05f3eb36
       - name: Install Windows dependencies
         uses: ./.github/actions/setup-deps
         with:
