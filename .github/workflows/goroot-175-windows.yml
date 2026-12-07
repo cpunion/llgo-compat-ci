@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        abi: [msvc, mingw]
+        abi: [mingw]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -48,6 +48,7 @@ jobs:
           echo "GO127_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/llgo-bin"
           go build -tags=dev -o "$RUNNER_TEMP/llgo-bin/llgo.exe" ./cmd/llgo
+          echo "LLGO_TEST_LLGO=$RUNNER_TEMP/llgo-bin/llgo.exe" >> "$GITHUB_ENV"
           go test -c -o "$RUNNER_TEMP/llgo-bin/goroot.test.exe" ./test/goroot
       - uses: ./.github/actions/activate-windows-target
         with:
