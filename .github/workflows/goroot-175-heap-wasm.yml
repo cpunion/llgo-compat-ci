@@ -1,0 +1,80 @@
+name: GOROOT issue 175 WebAssembly heap sampling verification
+on:
+  push:
+    branches: [verify/goroot-175-heap-wasm-20261207]
+permissions:
+  contents: read
+jobs:
+  wasm:
+    name: ${{ matrix.profile }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [J32-GoJS, J32-Emscripten, J64-Emscripten, W32-WASI]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpunion/llgo
+          ref: 479c9e2ba5b6b63f4edb7ec6eb337231e88e87b3
+      - uses: ./.github/actions/setup-deps
+        with:
+          llvm-version: 22
+      - uses: emscripten-core/setup-emsdk@v15
+        if: matrix.profile != 'W32-WASI'
+        with:
+          version: '6.0.8'
+      - uses: actions/setup-node@v7
+        if: matrix.profile != 'W32-WASI'
+        with:
+          node-version: '24'
+      - uses: ./.github/actions/setup-binaryen
+      - name: Install the daily report's Wasmer release
+        if: matrix.profile == 'W32-WASI'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/wasmer-llgo-v7.5.0.2"
+          gh release download llgo-v7.5.0.2 --repo xgo-dev/wasmer --pattern wasmer-linux-amd64.tar.gz --dir "$package"
+          (
+            cd "$package"
+            echo '7878597d48f7e2435b8da1f43e11499fc3073dc0191a6c74c00c27f33849f179  wasmer-linux-amd64.tar.gz' | sha256sum --check
+            tar -xzf wasmer-linux-amd64.tar.gz
+            test "$(cat REVISION)" = '7692163d5f320ba0d475b2f848f36c1e1bcbdd57'
+          )
+          chmod +x "$package/bin/wasmer"
+          echo "$package/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: '1.26.7'
+          cache: false
+      - name: Record Go 1.26 root
+        shell: bash
+        run: echo "GO126_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: '1.27.0'
+          cache: false
+      - name: Build LLGo and replay heapsampling with both Go SDKs
+        env:
+          LLGO_ROOT: ${{ github.workspace }}
+          TARGET_PROFILE: ${{ matrix.profile }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          GO127_GOROOT=$(go env GOROOT)
+          go build -tags=dev -o "$RUNNER_TEMP/llgo" ./cmd/llgo
+          go test -c -o "$RUNNER_TEMP/goroot.test" ./test/goroot
+          cd test/goroot
+          for goroot in "$GO126_GOROOT" "$GO127_GOROOT"; do
+            version=$("$goroot/bin/go" env GOVERSION)
+            log="$RUNNER_TEMP/goroot-$version.log"
+            "$RUNNER_TEMP/goroot.test" -test.run='^TestGoRootRunCases$' -test.count=1 -test.v \
+              -go "$goroot/bin/go" -goroot "$goroot" -llgo "$RUNNER_TEMP/llgo" \
+              -wasm-profile "$TARGET_PROFILE" -directive-mode ci -dirs . -case '^heapsampling\.go$' | tee "$log"
+            grep -Fq "$(printf 'GOROOT_CASE_RESULT\theapsampling.go\trun\tpass')" "$log"
+          done
