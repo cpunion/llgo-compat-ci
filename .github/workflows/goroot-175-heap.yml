@@ -56,6 +56,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=.exe; fi
           mkdir -p "$RUNNER_TEMP/llgo-bin"
           go build -tags=dev -o "$RUNNER_TEMP/llgo-bin/llgo$suffix" ./cmd/llgo
+          echo "LLGO_TEST_LLGO=$RUNNER_TEMP/llgo-bin/llgo$suffix" >> "$GITHUB_ENV"
           go test -c -o "$RUNNER_TEMP/llgo-bin/goroot.test$suffix" ./test/goroot
       - uses: ./.github/actions/activate-windows-target
         if: runner.os == 'Windows'
