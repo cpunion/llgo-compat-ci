@@ -1,0 +1,33 @@
+name: Verify LLGo 3300 allocation profile test
+on:
+  push:
+    branches: [verify/llgo-3300-profile-ci-20261207]
+permissions:
+  contents: read
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpunion/llgo
+          ref: f98bc6039c5dccec7429358ec9189807e0014601
+      - uses: ./.github/actions/setup-deps
+        with:
+          llvm-version: 22
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: '1.27.0'
+          cache: false
+      - name: Replay the affected packages with CI coverage
+        env:
+          LLGO_BUILD_CACHE: '1'
+          LLGO_TEST_COVERPROFILE: coverage-llgo.txt
+          LLGO_TEST_COVERPKG: github.com/xgo-dev/llgo/test/...
+        shell: bash
+        run: |
+          set -euo pipefail
+          go build -tags=dev -o "$RUNNER_TEMP/llgo" ./cmd/llgo
+          export LLGO="$RUNNER_TEMP/llgo"
+          dev/test_go_version.sh 1.27 ./test/std/runtime ./test/go/memprofile
