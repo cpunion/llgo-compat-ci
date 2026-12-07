@@ -1,0 +1,80 @@
+name: GOROOT issue 175 Windows verification
+on:
+  push:
+    branches: [verify/goroot-175-windows-20261207]
+    paths: [.github/workflows/goroot-175-windows.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows 386 ${{ matrix.abi }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [msvc, mingw]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpunion/llgo
+          ref: eab63b09b36d4c1cedc27318f8459579109254cd
+      - name: Install Windows dependencies
+        uses: ./.github/actions/setup-deps
+        with:
+          llvm-version: 22
+          windows-abi: ${{ matrix.abi }}
+          windows-arch: '386'
+      - uses: ./.github/actions/setup-go
+        with:
+          architecture: x64
+          go-version: '1.26.7'
+          cache: false
+      - name: Record Go 1.26 root
+        shell: bash
+        run: echo "GO126_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-go
+        with:
+          architecture: x64
+          go-version: '1.27.0'
+          cache: false
+      - name: Build LLGo and GOROOT runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          echo "GO127_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/llgo-bin"
+          go build -tags=dev -o "$RUNNER_TEMP/llgo-bin/llgo.exe" ./cmd/llgo
+          go test -c -o "$RUNNER_TEMP/llgo-bin/goroot.test.exe" ./test/goroot
+      - uses: ./.github/actions/activate-windows-target
+        with:
+          windows-abi: ${{ matrix.abi }}
+          windows-arch: '386'
+      - name: Run the two original GOROOT cases with both Go SDKs
+        shell: bash
+        env:
+          GOTOOLCHAIN: local
+          LLGO_STDIO_NOBUF: '1'
+          LLGO_ROOT: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          test "$(go env GOARCH)" = 386
+          status=0
+          cd test/goroot
+          for goroot in "$GO126_GOROOT" "$GO127_GOROOT"; do
+            version=$("$goroot/bin/go.exe" env GOVERSION)
+            log="$RUNNER_TEMP/goroot-$version.log"
+            if ! "$RUNNER_TEMP/llgo-bin/goroot.test.exe" \
+                -test.run='^TestGoRootRunCases$' -test.count=1 -test.timeout=12m -test.v \
+                -go "$goroot/bin/go.exe" -goroot "$goroot" -llgo "$RUNNER_TEMP/llgo-bin/llgo.exe" \
+                -directive-mode ci -case '^(gcgort|fixedbugs/issue16095)\.go$' | tee "$log"; then
+              status=1
+            fi
+            for case in gcgort.go fixedbugs/issue16095.go; do
+              grep -Fq "$(printf 'GOROOT_CASE_RESULT\t%s\trun\tpass' "$case")" "$log" || status=1
+            done
+          done
+          exit "$status"
