@@ -1,0 +1,48 @@
+name: Verify LLGo 3300 review and CLI profile corrections
+on:
+  push:
+    branches: [verify/llgo-3300-profile-review-20261207]
+permissions:
+  contents: read
+jobs:
+  native:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: Ubuntu, os: ubuntu-24.04, abi: msvc}
+          - {name: Windows MSVC, os: windows-2022, abi: msvc}
+          - {name: Windows MinGW, os: windows-2022, abi: mingw}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpunion/llgo
+          ref: d64f4b665a6a9ef48a62f639622e878ec89bf531
+      - uses: ./.github/actions/setup-deps
+        with:
+          llvm-version: 22
+          windows-abi: ${{ matrix.abi }}
+      - uses: ./.github/actions/setup-go
+      - name: Check default and explicit CLI sampling periods
+        shell: bash
+        env:
+          LLGO_ROOT: ${{ github.workspace }}
+          TARGET_ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export LLGO_STDIO_NOBUF=1
+            args+=('-ldflags=-linkmode=external -extldflags=-lsynchronization')
+            if [[ "$TARGET_ABI" == msvc ]]; then export LLGO_REQUIRE_MSVC=1; fi
+          fi
+          go test "${args[@]}" -count=1 -v -run '^TestNativeProfilesRetainBinaryAndUseInvocationDirectory$' ./cmd/llgo
+      - name: Verify profiling overrides and warm frontend cache
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -count=1 -v -run 'TestFrontendCachePreservesMemoryProfileSelection|TestCallerTrackingPrecomputePinsCrossPackageMemoryProfileAllocations' ./cl ./internal/build
