@@ -1,0 +1,46 @@
+name: Verify Windows Caller Allocation Regression
+on:
+  push:
+    branches: [verify/llgo-3262-mingw-20261208]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpunion/llgo
+          ref: 3a85cc178724399d5bb6d71affb66b28cb8a23af
+      - uses: ./.github/actions/setup-deps
+        with:
+          llvm-version: 22
+          windows-abi: mingw
+          windows-arch: amd64
+      - uses: ./.github/actions/setup-go
+        with:
+          architecture: x64
+          go-version: '1.27.0'
+          cache: false
+      - name: Build compiler
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/llgo-bin"
+          go build -tags=dev -o "$RUNNER_TEMP/llgo-bin/llgo.exe" ./cmd/llgo
+      - uses: ./.github/actions/activate-windows-target
+        with:
+          windows-abi: mingw
+          windows-arch: amd64
+      - name: Replay the failing package with CI coverage
+        shell: bash
+        env:
+          LLGO_STDIO_NOBUF: '1'
+          LLGO_BUILD_CACHE: '1'
+          LLGO_TEST_COVERPROFILE: coverage-llgo.txt
+          LLGO_TEST_COVERPKG: github.com/xgo-dev/llgo/test/...
+        run: |
+          set -euo pipefail
+          export LLGO="$RUNNER_TEMP/llgo-bin/llgo.exe"
+          dev/test_go_version.sh 1.27 ./test/go
