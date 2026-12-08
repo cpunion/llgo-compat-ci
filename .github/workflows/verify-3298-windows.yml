@@ -1,0 +1,87 @@
+name: Verify Windows recover and caller allocations
+on:
+  push:
+    branches: [verify/llgo-3298-windows-20261208]
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Windows ${{ matrix.abi }}/${{ matrix.arch }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {abi: mingw, arch: amd64}
+          - {abi: mingw, arch: '386'}
+          - {abi: msvc, arch: '386'}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpunion/llgo
+          ref: c6c39ac574e4a0cf63311ada1b17de0dd32cca85
+      - uses: ./.github/actions/setup-deps
+        with:
+          llvm-version: 22
+          windows-abi: ${{ matrix.abi }}
+          windows-arch: ${{ matrix.arch }}
+      - uses: ./.github/actions/setup-go
+        if: matrix.arch == '386'
+        with:
+          architecture: x64
+          go-version: '1.26.7'
+          cache: false
+      - name: Record Go 1.26 root
+        if: matrix.arch == '386'
+        shell: bash
+        run: echo "GO126_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-go
+        with:
+          architecture: x64
+          go-version: '1.27.0'
+          cache: false
+      - name: Build compiler and runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          echo "GO127_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/llgo-bin"
+          go build -tags=dev -o "$RUNNER_TEMP/llgo-bin/llgo.exe" ./cmd/llgo
+          echo "LLGO_TEST_LLGO=$RUNNER_TEMP/llgo-bin/llgo.exe" >> "$GITHUB_ENV"
+          go test -c -o "$RUNNER_TEMP/llgo-bin/goroot.test.exe" ./test/goroot
+      - uses: ./.github/actions/activate-windows-target
+        with:
+          windows-abi: ${{ matrix.abi }}
+          windows-arch: ${{ matrix.arch }}
+      - name: Replay the failing package with CI coverage
+        if: matrix.arch == 'amd64'
+        shell: bash
+        env:
+          LLGO_STDIO_NOBUF: '1'
+          LLGO_BUILD_CACHE: '1'
+          LLGO_TEST_COVERPROFILE: coverage-llgo.txt
+          LLGO_TEST_COVERPKG: github.com/xgo-dev/llgo/test/...
+        run: |
+          set -euo pipefail
+          export LLGO="$RUNNER_TEMP/llgo-bin/llgo.exe"
+          dev/test_go_version.sh 1.27 ./test/go
+      - name: Replay the original recover case with both Go SDKs
+        if: matrix.arch == '386'
+        shell: bash
+        env:
+          LLGO_STDIO_NOBUF: '1'
+          LLGO_ROOT: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          test "$(go env GOARCH)" = 386
+          cd test/goroot
+          for goroot in "$GO126_GOROOT" "$GO127_GOROOT"; do
+            version=$("$goroot/bin/go.exe" env GOVERSION)
+            log="$RUNNER_TEMP/goroot-$version.log"
+            "$RUNNER_TEMP/llgo-bin/goroot.test.exe" -test.run='^TestGoRootRunCases$' -test.count=1 -test.v \
+              -go "$goroot/bin/go.exe" -goroot "$goroot" -llgo "$RUNNER_TEMP/llgo-bin/llgo.exe" \
+              -directive-mode ci -case '^fixedbugs/issue16095\.go$' | tee "$log"
+            grep -Fq "$(printf 'GOROOT_CASE_RESULT\tfixedbugs/issue16095.go\trun\tpass')" "$log"
+          done
