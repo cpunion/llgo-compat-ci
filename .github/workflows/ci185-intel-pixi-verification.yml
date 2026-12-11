@@ -1,0 +1,41 @@
+name: Verify Intel macOS compatibility dependencies
+
+on:
+  push:
+    branches: [verify/ci185-intel-pixi-20261212]
+
+permissions:
+  contents: read
+
+jobs:
+  intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: xgo-dev/llgo
+          ref: d8f6af23b81ae3ce11bd27ab709723e1a5271e36
+      - uses: actions/checkout@v7
+        with:
+          path: compatibility-ci
+      - uses: ./compatibility-ci/.github/actions/setup-macos-intel-llvm
+        id: intel
+      - uses: ./.github/actions/setup-go
+      - name: Build LLGo and the GOROOT runner
+        env:
+          CGO_CPPFLAGS: ${{ steps.intel.outputs.cgo-cppflags }}
+          CGO_LDFLAGS: ${{ steps.intel.outputs.cgo-ldflags }}
+        run: |
+          LLGO_BUILD_GOROOT_RUNNER=1 dev/build_ci_tools.sh "$RUNNER_TEMP/llgo-bin"
+          echo "LLGO_ROOT=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+      - name: Exercise the locked native libraries and STD
+        run: |
+          test "$("$RUNNER_TEMP/llgo-bin/llgo" run ./dev/_devenv_smoke)" = 'LLGo native dependencies work'
+          "$RUNNER_TEMP/llgo-bin/llgo" test -count=1 ./test/std/crypto/sha256 ./test/std/net
+      - name: Run a GOROOT core regression
+        working-directory: test/goroot
+        run: |
+          export LLGO_TEST_LLGO="$RUNNER_TEMP/llgo-bin/llgo"
+          "$RUNNER_TEMP/llgo-bin/goroot-runner" -test.run '^TestGoRootRunCases$' -test.v \
+            -goroot "$(go env GOROOT)" -dirs . -case '^inline_caller\.go$'
