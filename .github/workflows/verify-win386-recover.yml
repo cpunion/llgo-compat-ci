@@ -1,0 +1,80 @@
+name: Verify Windows 386 panic recovery
+on:
+  push:
+    branches: [verify/ci185-win386-recover-20261212]
+    paths:
+      - .github/workflows/verify-win386-recover.yml
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows 386 ${{ matrix.abi }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [msvc, mingw]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpunion/llgo
+          ref: 88c2bbad9b56fdcd465fc2d959c9655583d1fc86
+      - name: Resolve target Go versions
+        id: versions
+        shell: bash
+        run: |
+          source dev/go_toolchain.sh
+          echo "go126=$(llgo_resolve_go_version "$GITHUB_WORKSPACE" 1.26)" >> "$GITHUB_OUTPUT"
+          echo "go127=$(llgo_resolve_go_version "$GITHUB_WORKSPACE" 1.27)" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/setup-deps
+        with:
+          windows-abi: ${{ matrix.abi }}
+          windows-arch: '386'
+          windows-msvc-dependencies: runtime
+      - uses: ./.github/actions/setup-go
+        with:
+          architecture: x64
+      - name: Test heap-to-stack and build LLGo and the GOROOT runner
+        shell: bash
+        run: |
+          go test -tags=dev ./internal/heap2stack
+          mkdir -p "$RUNNER_TEMP/llgo-bin"
+          go build -tags=dev -o "$RUNNER_TEMP/llgo-bin/llgo.exe" ./cmd/llgo
+          go test -c -o "$RUNNER_TEMP/llgo-bin/goroot-runner.exe" ./test/goroot
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ steps.versions.outputs.go126 }}
+          architecture: x64
+          cache: false
+      - name: Select Go 1.26 GOROOT
+        shell: bash
+        run: echo "GO126_GOROOT=$(go env GOROOT)" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ steps.versions.outputs.go127 }}
+          architecture: x64
+          cache: false
+      - uses: ./.github/actions/activate-windows-target
+        with:
+          windows-abi: ${{ matrix.abi }}
+          windows-arch: '386'
+      - name: Run the reported case in both Go corpora
+        shell: bash
+        env:
+          GOMAXPROCS: '2'
+        run: |
+          test "$(go env GOOS)/$(go env GOARCH)" = windows/386
+          export LLGO_TEST_LLGO
+          LLGO_TEST_LLGO="$(cygpath -w "$RUNNER_TEMP/llgo-bin/llgo.exe")"
+          for target_goroot in "$GO126_GOROOT" "$(go env GOROOT)"; do
+            "$target_goroot/bin/go" version
+            (
+              cd test/goroot
+              "$RUNNER_TEMP/llgo-bin/goroot-runner.exe" -test.run='^TestGoRootRunCases$' \
+                -test.v -test.count=1 -test.timeout=15m -goroot "$target_goroot" \
+                -directive-mode ci -case '^fixedbugs/issue16095[.]go$' -min-swap-free-mib 0
+            )
+          done
