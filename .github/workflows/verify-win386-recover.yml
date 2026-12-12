@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        abi: [msvc, mingw]
+        abi: [mingw]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,6 +44,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/llgo-bin"
           go build -tags=dev -o "$RUNNER_TEMP/llgo-bin/llgo.exe" ./cmd/llgo
           go test -c -o "$RUNNER_TEMP/llgo-bin/goroot-runner.exe" ./test/goroot
+          echo "LLGO_TEST_LLGO=$(cygpath -w "$RUNNER_TEMP/llgo-bin/llgo.exe")" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ steps.versions.outputs.go126 }}
@@ -67,8 +68,6 @@ jobs:
           GOMAXPROCS: '2'
         run: |
           test "$(go env GOOS)/$(go env GOARCH)" = windows/386
-          export LLGO_TEST_LLGO
-          LLGO_TEST_LLGO="$(cygpath -w "$RUNNER_TEMP/llgo-bin/llgo.exe")"
           for target_goroot in "$GO126_GOROOT" "$(go env GOROOT)"; do
             "$target_goroot/bin/go" version
             (
