@@ -3,7 +3,7 @@ name: GOROOT Windows 386 shard verification
 on:
   push:
     branches: [verify/ci185-win386-recover-20261212]
-    paths: [.github/workflows/goroot.yml]
+    paths: [.github/workflows/verify-ci185-goroot-shards.yml]
 
 permissions:
   contents: read
